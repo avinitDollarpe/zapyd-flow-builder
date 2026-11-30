@@ -76,8 +76,8 @@ assert('steps' in rem && rem.steps.some((s) => JSON.stringify(s.body ?? {}).incl
 assert('steps' in rem && rem.steps.some((s) => s.path?.endsWith('/kyc/add-data') && JSON.stringify(s.body) === JSON.stringify({ customer_id: s.body && (s.body as Record<string, unknown>).customer_id })))
 for (const f of [po, rem]) assert('steps' in f && !f.steps.some((s) => (s.body as Record<string, unknown>)?.client_reference_id && s.id !== 'ben-create'))
 
-// Zapyd pays out in exactly eight markets. The USA runs payins only.
-const PAYOUT_MARKETS = ['AED', 'BDT', 'CNY', 'IDR', 'INR', 'NGN', 'PHP', 'VND']
+// Zapyd pays out in exactly six markets. The USA runs payins only.
+const PAYOUT_MARKETS = ['BDT', 'CNY', 'IDR', 'INR', 'PHP', 'VND']
 assert.deepEqual(DESTINATIONS.filter((c) => market(c)).sort(), PAYOUT_MARKETS)
 assert(SOURCES.includes('USD') && !DESTINATIONS.includes('USD') && market('USD')?.payin && !market('USD')?.rails.length)
 assert('unsupported' in build(normalize({ ...DEFAULTS, src: 'USDC', dst: 'USD' })))
@@ -106,7 +106,7 @@ for (const dst of PAYOUT_MARKETS)
 // India: IMPS to a bank account, for both APIs. No UPI payout.
 assert.deepEqual(market('INR')!.rails.map((r) => r.method), ['ACCOUNT_DETAILS'])
 // The remitter carries the fields its market needs, in the formats it checks.
-const EXTRA: Record<string, string[]> = { AED: ['state', 'id_issued_country'] }
+const EXTRA: Record<string, string[]> = {}
 for (const fiat of ['VND', 'IDR', 'PHP', 'BDT']) EXTRA[fiat] = ['email', 'gender', 'occupation', 'state', 'postal_code', 'id_issued_country']
 for (const fiat of PAYOUT_MARKETS) {
   const r = market(fiat)!.remitter!
@@ -126,7 +126,7 @@ assert.match(sample('VND').ids.bank_code, /^\d{6}$/)
 assert.match(sample('IDR').ids.bank_code, /^\d{3}$/)
 for (const fiat of ['IDR', 'PHP']) assert.match(sample(fiat).ids.account_number, /^\d{10,16}$/)
 for (const fiat of ['IDR', 'PHP']) assert.match(sample(fiat).ids.account_holder_name, /^[A-Za-z .]+$/)
-for (const [fiat, n] of [['PHP', 4], ['VND', 5], ['IDR', 5], ['NGN', 6]] as const) assert.match(sample(fiat).address.postal_code, new RegExp(`^\\d{${n}}$`))
+for (const [fiat, n] of [['PHP', 4], ['VND', 5], ['IDR', 5]] as const) assert.match(sample(fiat).address.postal_code, new RegExp(`^\\d{${n}}$`))
 for (const k of ['beneficiary_native_first_name', 'beneficiary_native_last_name']) assert.match(sample('CNY').beneficiary[k], /^\p{Script=Han}+$/u)
 // A remittance customer sends fewer fields: the remitter is the sender.
 const bdRem = build(normalize({ ...DEFAULTS, src: 'USDC', dst: 'BDT', purpose: 'remittance' }))
