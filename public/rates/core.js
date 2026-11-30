@@ -20,8 +20,8 @@ Z.REGIONS = ['Asia Pacific', 'Americas']
 // Payin: USD in the USA, credited in stablecoins at 1:1 less the volume tier. Tiers ([bps, volume]) and deposit fees come from the payin card API
 Z.TIERS = []
 Z.DEPOSITS = []
-// Payout pricing, the same in every currency: the rate is Xe less `markup` bps. On top, every transfer pays the payout
-// `fee` and a transaction fee in bps set by monthly payout volume. Here until the rate card API serves it.
+// Payout pricing, the same in every currency: the rate shown is Xe. Every transfer pays the fixed payout `fee` and a
+// transaction fee of `markup` bps plus the bps its monthly payout volume sets, shown as a percentage. Here until the rate card API serves it.
 Z.PAYOUT = { markup: 10, fee: '$2', tiers: [[20, 'Under $2M'], [15, '$2–5M'], [10, '$5–10M'], [5, '$10M+']] }
 Z.ASSETS = { USDC: { key: 'USDC', mid: 1 }, USDT: { key: 'USDT', mid: 1 } }
 // Map filters: what each one lights up
@@ -73,7 +73,7 @@ const load = async (range, cur = '') => {
       if (pts.length) hist[key + range] = { t: pts.map(p => p[0]), v: pts.map(p => +p[1]) }
       if (last) Z.state.updated = Math.max(Z.state.updated, last[0])
       return { key, name: x.method, rate: x.rate, fee: x.fee, speed: x.speed, limit: x.limit,
-        mid: last ? +last[1] : 0, dp: last ? last[1].split('.')[1]?.length ?? 0 : 2 }   // the live rate
+        mid: last ? +last[1] : 0, dp: last ? last[1].split('.')[1]?.length ?? 0 : 2 }   // the live rate, Xe
     })
     if (range === '24H') { m.methods = methods; m.mid = methods[0].mid; m.dp = methods[0].dp }
   }
@@ -113,11 +113,12 @@ Z.view = () => {
     return { flow: 'payin', key: a.key, m: Z.BY.US, base: 'USD', quote: s.asset, dp: 4, rate: a.mid * k, change: Z.change(a),
       name: `${tier?.[1] ?? '–'} a month`, model: `1:1 less ${s.tier} bps`, modelClass: 'model', series: r => { const x = Z.series(a, r); return { t: x.t, v: x.v.map(v => v * k) } } }
   }
-  // Payout: the FX rate is fixed at Xe less the spread (the API's live rate). The volume fee comes off on top, giving
-  // the effective rate. ponytail: the API rate is taken as Xe − spread; use the API's Xe once it serves one
-  const m = Z.cur(), meth = Z.curMeth(), [bps] = Z.PAYOUT.tiers[s.ptier], sp = Z.PAYOUT.markup
-  return { flow: 'payout', key: m.key, m, meth, base: 'USDC', quote: m.cur, dp: meth.dp, rate: meth.mid, eff: meth.mid * (1 - bps / 1e4), bps,
-    change: Z.change(meth), name: meth.name, model: `Fixed at Xe − ${sp} bps`, modelClass: 'model', speed: meth.speed, series: r => Z.series(meth, r) }
+  // Payout: the FX rate is Xe; the transaction fee is the markup plus the volume tier's bps
+  const m = Z.cur(), meth = Z.curMeth(), [bps] = Z.PAYOUT.tiers[s.ptier]
+  return { flow: 'payout', key: m.key, m, meth, base: 'USDC', quote: m.cur, dp: meth.dp, rate: meth.mid, txFee: (Z.PAYOUT.markup + bps) / 100,
+    change: Z.change(meth), name: meth.name, modelClass: 'model',
+    // Opens Xe's converter for the pair (USD for USDC) in a new tab, out of the docs iframe
+    model: `Benchmark:&nbsp;<a href="https://www.xe.com/currencyconverter/convert/?Amount=1&From=USD&To=${m.cur}" target="_blank" rel="noopener noreferrer">Xe.com</a>`, speed: meth.speed, series: r => Z.series(meth, r) }
 }
 
 // ── Format ──
@@ -581,7 +582,7 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
     // No limit from the API (IDR and BDT are not on it yet): the limit is agreed at onboarding
     const limit = /^[-–]?$/.test(v.meth?.limit ?? '') ? '*Limit set at onboarding' : `Up to ${v.meth.limit} per transfer`
     $('.rc__meta').innerHTML = `<span class="${v.modelClass}">${v.model}</span>`
-    // Payout: the volume picker sets the fee, then the fee, the effective rate and the payout fee; speed and limit close
+    // Payout: the volume picker sets the transaction fee, then the transaction fee and the fixed payout fee; speed and limit close
     $('.rc__foot').hidden = !pay
     if (pay) $('.rc__foot').innerHTML = `<span class="speed${v.speed === 'Instant' ? '' : ' slow'}"><i></i>${v.speed}</span><span class="muted">${limit}</span>`
     $('.rc__tiers').hidden = !pay
@@ -589,9 +590,8 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
     const facts = $('.rc__facts')
     if (pay) {
       facts.className = 'rc__facts rc__calc'
-      facts.innerHTML = [['Volume fee', `${v.bps} bps`],
-        ['Effective rate', `<span class="muted">Xe − ${Z.PAYOUT.markup + v.bps} bps</span><b class="sk">${Z.fmt(v.eff, v.dp)}</b>`],
-        ['Payout fee', `${Z.PAYOUT.fee} per transfer`]].map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join('')
+      facts.innerHTML = [['Transaction fee', `${v.txFee.toFixed(2)}%`],
+        ['Fixed payout fee', `${Z.PAYOUT.fee} per transfer`]].map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join('')
     } else {
       facts.className = 'rc__facts'
       facts.innerHTML = [['Monthly volume', v.name.replace(' a month', '')], ['Credited', 'Instant'], ['Asset', v.quote]].map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')
