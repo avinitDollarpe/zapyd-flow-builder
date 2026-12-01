@@ -20,9 +20,9 @@ Z.REGIONS = ['Asia Pacific', 'Americas']
 // Payin: USD in the USA, credited in stablecoins at 1:1 less the volume tier. Tiers ([bps, volume]) and deposit fees come from the payin card API
 Z.TIERS = []
 Z.DEPOSITS = []
-// Payout pricing, the same in every currency: the rate shown is Xe. Every transfer pays the fixed payout `fee` and a
-// transaction fee of `markup` bps plus the bps its monthly payout volume sets, shown as a percentage. Here until the rate card API serves it.
-Z.PAYOUT = { markup: 10, fee: '$2', tiers: [[20, 'Under $2M'], [15, '$2–5M'], [10, '$5–10M'], [5, '$10M+']] }
+// Payout pricing: the rate shown is Xe. Every transfer pays the method's fixed fee (from the rate card API) and a transaction
+// fee of the currency's `markup` bps plus the bps its monthly payout volume sets, shown as a percentage. Here until the API serves it.
+Z.PAYOUT = { markup: { INR: 10, PHP: 10, BDT: 20, CNY: 20, VND: 20, IDR: 20 }, tiers: [[20, 'Under $2M'], [15, '$2–5M'], [10, '$5–10M'], [5, '$10M+']] }
 Z.ASSETS = { USDC: { key: 'USDC', mid: 1 }, USDT: { key: 'USDT', mid: 1 } }
 // Map filters: what each one lights up
 Z.FILTERS = [
@@ -113,9 +113,9 @@ Z.view = () => {
     return { flow: 'payin', key: a.key, m: Z.BY.US, base: 'USD', quote: s.asset, dp: 4, rate: a.mid * k, change: Z.change(a),
       name: `${tier?.[1] ?? '–'} a month`, model: `1:1 less ${s.tier} bps`, modelClass: 'model', series: r => { const x = Z.series(a, r); return { t: x.t, v: x.v.map(v => v * k) } } }
   }
-  // Payout: the FX rate is Xe; the transaction fee is the markup plus the volume tier's bps
+  // Payout: the FX rate is Xe; the transaction fee is the currency's markup plus the volume tier's bps
   const m = Z.cur(), meth = Z.curMeth(), [bps] = Z.PAYOUT.tiers[s.ptier]
-  return { flow: 'payout', key: m.key, m, meth, base: 'USDC', quote: m.cur, dp: meth.dp, rate: meth.mid, txFee: (Z.PAYOUT.markup + bps) / 100,
+  return { flow: 'payout', key: m.key, m, meth, base: 'USDC', quote: m.cur, dp: meth.dp, rate: meth.mid, txFee: (Z.PAYOUT.markup[m.cur] + bps) / 100,
     change: Z.change(meth), name: meth.name, modelClass: 'model',
     // Opens Xe's converter for the pair (USD for USDC) in a new tab, out of the docs iframe
     model: `Benchmark:&nbsp;<a href="https://www.xe.com/currencyconverter/convert/?Amount=1&From=USD&To=${m.cur}" target="_blank" rel="noopener noreferrer">Xe.com</a>`, speed: meth.speed, series: r => Z.series(meth, r) }
@@ -591,7 +591,7 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
     if (pay) {
       facts.className = 'rc__facts rc__calc'
       facts.innerHTML = [['Transaction fee', `${v.txFee.toFixed(2)}%`],
-        ['Fixed payout fee', `${Z.PAYOUT.fee} per transfer`]].map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join('')
+        ['Fixed payout fee', `${v.meth.fee} per transfer`]].map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join('')
     } else {
       facts.className = 'rc__facts'
       facts.innerHTML = [['Monthly volume', v.name.replace(' a month', '')], ['Credited', 'Instant'], ['Asset', v.quote]].map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')
