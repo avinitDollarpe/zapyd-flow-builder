@@ -18,7 +18,6 @@ const POPULAR: { o: Partial<Opts> & { src: string; dst: string }; note: string }
   { o: { src: 'USDC', dst: 'VND', network: 'ethereum', purpose: 'remittance' }, note: 'Remittance' },
   { o: { src: 'USDC', dst: 'PHP', funding: 'prefunded' }, note: 'Prefunded' },
   { o: { src: 'USD', dst: 'INR', payinMethod: 'WIRE', purpose: 'remittance' }, note: 'RDA' },
-  { o: { src: 'USD', dst: 'AED', payinMethod: 'WIRE' }, note: 'Wire' },
 ]
 
 function readHash(): Opts {
