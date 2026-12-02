@@ -117,8 +117,8 @@ Z.view = () => {
   const m = Z.cur(), meth = Z.curMeth(), [bps] = Z.PAYOUT.tiers[s.ptier]
   return { flow: 'payout', key: m.key, m, meth, base: 'USDC', quote: m.cur, dp: meth.dp, rate: meth.mid, txFee: (Z.PAYOUT.markup[m.cur] + bps) / 100,
     change: Z.change(meth), name: meth.name, modelClass: 'model',
-    // Opens Xe's converter for the pair (USD for USDC) in a new tab, out of the docs iframe
-    model: `Benchmark:&nbsp;<a href="https://www.xe.com/currencyconverter/convert/?Amount=1&From=USD&To=${m.cur}" target="_blank" rel="noopener noreferrer">Xe.com</a>`, speed: meth.speed, series: r => Z.series(meth, r) }
+    // Opens Xe's converter for the pair (USD for USDC) in a new tab, out of the docs iframe; none for PHP
+    model: m.cur === 'PHP' ? '' : `Benchmark:&nbsp;<a href="https://www.xe.com/currencyconverter/convert/?Amount=1&From=USD&To=${m.cur}" target="_blank" rel="noopener noreferrer">Xe.com</a>`, speed: meth.speed, series: r => Z.series(meth, r) }
 }
 
 // ── Format ──
@@ -581,6 +581,7 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
     $('.rc__big').textContent = invert ? Z.sig(r) : Z.fmt(r, v.dp); $('.rc__cur').textContent = to
     // No limit from the API (IDR and BDT are not on it yet): the limit is agreed at onboarding
     const limit = /^[-–]?$/.test(v.meth?.limit ?? '') ? '*Limit set at onboarding' : `Up to ${v.meth.limit} per transfer`
+    $('.rc__meta').hidden = !v.model
     $('.rc__meta').innerHTML = `<span class="${v.modelClass}">${v.model}</span>`
     // Payout: the volume picker sets the transaction fee, then the transaction fee and the fixed payout fee; speed and limit close
     $('.rc__foot').hidden = !pay
