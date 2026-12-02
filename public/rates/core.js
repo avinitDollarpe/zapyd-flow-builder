@@ -22,7 +22,8 @@ Z.TIERS = []
 Z.DEPOSITS = []
 // Payout pricing: the rate shown is Xe. Every transfer pays the method's fixed fee (from the rate card API) and a transaction
 // fee of the currency's `markup` bps plus the bps its monthly payout volume sets, shown as a percentage. Here until the API serves it.
-Z.PAYOUT = { markup: { INR: 10, PHP: 10, BDT: 20, CNY: 20, VND: 20, IDR: 20 }, tiers: [[20, 'Under $2M'], [15, '$2–5M'], [10, '$5–10M'], [5, '$10M+']] }
+// PHP has no base markup: its card has no Xe benchmark.
+Z.PAYOUT = { markup: { INR: 10, PHP: 0, BDT: 20, CNY: 20, VND: 20, IDR: 20 }, tiers: [[20, 'Under $2M'], [15, '$2–5M'], [10, '$5–10M'], [5, '$10M+']] }
 Z.ASSETS = { USDC: { key: 'USDC', mid: 1 }, USDT: { key: 'USDT', mid: 1 } }
 // Map filters: what each one lights up
 Z.FILTERS = [
