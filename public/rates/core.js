@@ -110,7 +110,7 @@ Z.view = () => {
   if (s.flow === 'payin') {
     const a = Z.ASSETS.USDC, bps = Z.TIERS[s.ptier]?.[0] ?? 0, [method, fee] = Z.DEPOSITS[s.meth] ?? ['–', '–']
     return { flow: 'payin', key: a.key, m: Z.BY.US, base: 'USD', quote: a.key, dp: 4, rate: a.mid, change: Z.change(a), bps, txFee: bps / 100, method, fee,
-      name: `${Z.PAYOUT.tiers[s.ptier][1]} a month`, model: '1:1, no FX spread', modelClass: 'model', speed: 'Instant', series: r => Z.series(a, r) }
+      name: `${Z.PAYOUT.tiers[s.ptier][1]} a month`, model: '1:1, zero FX spread', modelClass: 'model', speed: 'Instant', series: r => Z.series(a, r) }
   }
   // Payout: the FX rate is Xe; the transaction fee is the currency's markup plus the volume tier's bps
   const m = Z.cur(), meth = Z.curMeth(), [bps] = Z.PAYOUT.tiers[s.ptier]
