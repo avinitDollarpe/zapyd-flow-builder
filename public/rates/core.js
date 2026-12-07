@@ -571,12 +571,12 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
     $('.rc__pre').textContent = `${pay ? 'FX rate · ' : ''}1 ${from} =`
     $('.rc__chg').innerHTML = `${Z.delta(v.change)} <span class="muted">24h</span>`
     $('.rc__big').textContent = invert ? Z.sig(r) : Z.fmt(r, v.dp); $('.rc__cur').textContent = to
-    // No limit from the API (IDR and BDT are not on it yet): the limit is agreed at onboarding
+    // No limit from the API (payin, IDR and BDT): the limit is agreed at onboarding
     const limit = /^[-–]?$/.test(v.meth?.limit ?? '') ? '*Limit set at onboarding' : `Up to ${v.meth.limit} per transfer`
     $('.rc__meta').hidden = !v.model
     $('.rc__meta').innerHTML = `<span class="${v.modelClass}">${v.model}</span>`
     // Payout: the volume picker sets the transaction fee, then the transaction fee and the fixed payout fee; speed and limit close
-    $('.rc__foot').innerHTML = `<span class="speed${v.speed === 'Instant' ? '' : ' slow'}"><i></i>${v.speed}</span><span class="muted">${pay ? limit : `Credited in ${v.quote}`}</span>`
+    $('.rc__foot').innerHTML = `<span class="speed${v.speed === 'Instant' ? '' : ' slow'}"><i></i>${v.speed}</span><span class="muted">${limit}</span>`
     el.querySelectorAll('.rc__seg [data-t]').forEach(b => { const on = +b.dataset.t === Z.state.ptier; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1 })
     $('.rc__facts').className = 'rc__facts rc__calc'
     $('.rc__facts').innerHTML = [['Transaction fee', `${v.txFee.toFixed(2)}%`],
