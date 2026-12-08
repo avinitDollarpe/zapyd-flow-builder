@@ -17,14 +17,14 @@ Z.MARKETS = [
 ]
 Z.BY = Object.fromEntries(Z.MARKETS.map(m => [m.key, m]))
 Z.REGIONS = ['Asia Pacific', 'Americas']
-// Payin: USD in the USA, credited in stablecoins at 1:1 less the volume tier. Tiers ([bps, volume]) and deposit fees come from the payin card API
+// Payin: USD in the USA, credited in stablecoins at 1:1; the volume tier's bps is a fee on top. Tiers ([bps, volume], the same volume bands as payout, picked by state.ptier) and deposit fees come from the payin card API
 Z.TIERS = []
 Z.DEPOSITS = []
 // Payout pricing: the rate shown is Xe. Every transfer pays the method's fixed fee (from the rate card API) and a transaction
 // fee of the currency's `markup` bps plus the bps its monthly payout volume sets, shown as a percentage. Here until the API serves it.
 // PHP has no base markup: its card has no Xe benchmark.
 Z.PAYOUT = { markup: { INR: 10, PHP: 0, BDT: 20, CNY: 20, VND: 20, IDR: 20 }, tiers: [[20, 'Under $2M'], [15, '$2–5M'], [10, '$5–10M'], [5, '$10M+']] }
-Z.ASSETS = { USDC: { key: 'USDC', mid: 1 }, USDT: { key: 'USDT', mid: 1 } }
+Z.ASSETS = { USDC: { key: 'USDC', mid: 1 } }   // payin credits USDC
 // Map filters: what each one lights up
 Z.FILTERS = [
   { v: 'all', label: 'All supported', has: () => true },
@@ -34,7 +34,7 @@ Z.FILTERS = [
 Z.RANGES = { '24H': 864e5, '7D': 6048e5, '30D': 2592e6 }   // span in ms
 Z.REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches
 
-Z.state = { flow: 'payout', sel: 'IN', meth: 0, ptier: 3, tier: 10, asset: 'USDC', range: '30D', hover: null, filter: 'all', status: 'loading', updated: 0 }
+Z.state = { flow: 'payout', sel: 'IN', meth: 0, ptier: 3, range: '30D', hover: null, filter: 'all', status: 'loading', updated: 0 }
 const subs = []
 Z.sub = f => subs.push(f)
 Z.pub = (type, data = {}) => subs.forEach(f => f(type, data))
@@ -43,9 +43,7 @@ Z.select = k => { if (!Z.BY[k]) return; history.replaceState(null, '', location.
 // A payin-only market has no payout view: switching to payout picks India
 Z.setFlow = f => { if (f === Z.state.flow) return; if (f === 'payout' && !Z.cur().payout) Z.select('IN'); set('flow', { flow: f }) }
 Z.setMeth = i => set('meth', { meth: i })
-Z.setTier = b => set('tier', { tier: b })
-Z.setPTier = i => set('tier', { ptier: i })   // payout volume tier (index into Z.PAYOUT.tiers); same event as payin's tier
-Z.setAsset = a => set('asset', { asset: a })
+Z.setPTier = i => set('tier', { ptier: i })   // monthly volume band (index into Z.PAYOUT.tiers and Z.TIERS), shared by payin and payout
 Z.setRange = r => set('range', { range: r })
 Z.setFilter = f => f !== Z.state.filter && set('filter', { filter: f })
 Z.setHover = k => k !== Z.state.hover && set('hover', { hover: k })
@@ -104,15 +102,15 @@ Z.series = (x, range) => {
   return s?.v.length > 1 ? { t: s.t, v: [...s.v.slice(0, -1), x.mid] } : { t: [now - Z.RANGES[range], now], v: [x.mid, x.mid] }
 }
 Z.change = (x, range = '24H') => { const v = Z.series(x, range).v; return v[v.length - 1] / v[0] - 1 || 0 }
-Z.payinRate = () => Z.ASSETS[Z.state.asset].mid * (1 - Z.state.tier / 1e4)
+Z.payinRate = () => Z.ASSETS.USDC.mid
 
 // What the chart and the rate checker show for the current selection: Zapyd's price only
 Z.view = () => {
   const s = Z.state
   if (s.flow === 'payin') {
-    const a = Z.ASSETS[s.asset], k = 1 - s.tier / 1e4, tier = Z.TIERS.find(t => t[0] === s.tier)
-    return { flow: 'payin', key: a.key, m: Z.BY.US, base: 'USD', quote: s.asset, dp: 4, rate: a.mid * k, change: Z.change(a),
-      name: `${tier?.[1] ?? '–'} a month`, model: `1:1 less ${s.tier} bps`, modelClass: 'model', series: r => { const x = Z.series(a, r); return { t: x.t, v: x.v.map(v => v * k) } } }
+    const a = Z.ASSETS.USDC, bps = Z.TIERS[s.ptier]?.[0] ?? 0, [method, fee] = Z.DEPOSITS[s.meth] ?? ['–', '–']
+    return { flow: 'payin', key: a.key, m: Z.BY.US, base: 'USD', quote: a.key, dp: 4, rate: a.mid, change: Z.change(a), bps, txFee: bps / 100, method, fee,
+      name: `${Z.PAYOUT.tiers[s.ptier][1]} a month`, model: '1:1, zero FX spread', modelClass: 'model', speed: 'Instant', series: r => Z.series(a, r) }
   }
   // Payout: the FX rate is Xe; the transaction fee is the currency's markup plus the volume tier's bps
   const m = Z.cur(), meth = Z.curMeth(), [bps] = Z.PAYOUT.tiers[s.ptier]
@@ -353,8 +351,8 @@ Z.map = (el, opts = {}) => {
     <div class="tip__foot"><span class="tip__meta">${foot}</span><span class="tip__action">${action}${ARROW}</span></div>`
   const speed = s => `<span class="speed${s === 'Instant' ? '' : ' slow'}"><i></i>${s}</span>`
   const tipHtml = m => {
-    if ((Z.state.filter === 'payin' || !m.payout) && m.payin) return card({ flag: Z.flag(m), name: m.name, chip: Z.state.asset,
-      pre: '1 USD =', value: Z.unlocked ? Z.fmt(Z.payinRate(), 4) : '•••', unit: Z.state.asset, foot: `Payin · 1:1 less ${Z.state.tier} bps`, action: 'History' })
+    if ((Z.state.filter === 'payin' || !m.payout) && m.payin) return card({ flag: Z.flag(m), name: m.name, chip: 'USDC',
+      pre: '1 USD =', value: Z.unlocked ? Z.fmt(Z.payinRate(), 4) : '•••', unit: 'USDC', foot: `Payin · 1:1 · ${Z.TIERS[Z.state.ptier]?.[0] ?? 0} bps fee`, action: 'History' })
     const meth = m.methods[0]
     return card({ flag: Z.flag(m), name: m.name, chip: m.cur, pre: '1 USDC =',
       value: Z.unlocked ? Z.fmt(m.mid, m.dp) : '•••', unit: m.cur, delta: `<span class="tip__delta">${Z.delta(Z.change(meth))}<span>24h</span></span>`,
@@ -419,7 +417,7 @@ Z.map = (el, opts = {}) => {
   Z.sub((t, d) => {
     if (t === 'theme') readColors()
     if (t === 'filter') placeTip()
-    if (['hover', 'asset', 'tier'].includes(t) || (t === 'tick' && d.key === Z.state.hover)) placeTip()
+    if (['hover', 'tier'].includes(t) || (t === 'tick' && d.key === Z.state.hover)) placeTip()
     if (t === 'replay' || (t === 'status' && d.from === 'loading')) return intro()
     kick()
   })
@@ -427,38 +425,31 @@ Z.map = (el, opts = {}) => {
   return { intro, kick }
 }
 
-// ── Component: filter controls (flow, method, range) ──
+// ── Component: filter controls (method, range) ──
 // Every instance is bound to the same state, so a filter bar and a rate checker stay in step.
-Z.filters = (el, { flow = true, method = true, range = false } = {}) => {
+Z.filters = (el, { method = true, range = false } = {}) => {
   el.classList.add('filters')
-  el.innerHTML = (flow ? '<div class="seg" data-f="flow" role="group" aria-label="Flow"><button data-v="payin">Payin</button><button data-v="payout">Payout</button></div>' : '') +
-    (method ? '<div class="filters__method" data-f="method"></div>' : '') +
+  el.innerHTML = (method ? '<div class="filters__method" data-f="method"></div>' : '') +
     (range ? '<div class="seg" data-f="range" role="group" aria-label="Range">' + Object.keys(Z.RANGES).map(r => `<button data-v="${r}">${r}</button>`).join('') + '</div>' : '')
   const q = s => el.querySelector(`[data-f="${s}"]`)
   const draw = () => {
-    // Payin only where the shown market takes it (the USA): a payout-only market has no flow toggle
-    if (flow) { q('flow').style.display = Z.view().m.payin ? '' : 'none'; q('flow').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === Z.state.flow)) }
     if (range) q('range').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === Z.state.range))
     if (method) {
       const v = Z.view()
-      q('method').innerHTML = v.flow === 'payin'
-        ? `<div class="seg" data-g="asset" role="group" aria-label="Stablecoin">${Object.keys(Z.ASSETS).map(a => `<button data-v="${a}" aria-pressed="${a === Z.state.asset}">${a}</button>`).join('')}</div>
-           <select class="select" data-g="tier" aria-label="Monthly volume">${Z.TIERS.map(([b, n]) => `<option value="${b}" ${b === Z.state.tier ? 'selected' : ''}>${n} · ${b} bps</option>`).join('')}</select>`
-        : v.m.methods.length > 1
-          ? `<div class="seg" data-g="meth" role="group" aria-label="Payout method">${v.m.methods.map((x, i) => `<button data-v="${i}" aria-pressed="${i === Z.state.meth}">${x.name}</button>`).join('')}</div>`
-          : `<span class="filters__static">${v.meth.name}</span>`
+      // Payin (the USA): its deposit methods. Payout: the market's methods
+      const names = v.flow === 'payin' ? Z.DEPOSITS.map(d => d[0]) : v.m.methods.map(x => x.name)
+      q('method').innerHTML = names.length > 1
+          ? `<div class="seg" data-g="meth" role="group" aria-label="${v.flow === 'payin' ? 'Deposit' : 'Payout'} method">${names.map((n, i) => `<button data-v="${i}" aria-pressed="${i === Z.state.meth}">${n}</button>`).join('')}</div>`
+          : `<span class="filters__static">${names[0] ?? '–'}</span>`
     }
   }
   el.addEventListener('click', e => {
     const b = e.target.closest('button[data-v]'); if (!b) return
     const f = b.closest('[data-f]')?.dataset.f, g = b.closest('[data-g]')?.dataset.g
-    if (g === 'asset') return Z.setAsset(b.dataset.v)
     if (g === 'meth') return Z.setMeth(+b.dataset.v)
-    if (f === 'flow') Z.setFlow(b.dataset.v)
     if (f === 'range') Z.setRange(b.dataset.v)
   })
-  el.addEventListener('change', e => { if (e.target.dataset.g === 'tier') Z.setTier(+e.target.value) })
-  Z.sub(t => { if (['flow', 'select', 'meth', 'asset', 'tier', 'range', 'status'].includes(t)) draw() })   // status: methods arrive with the first rates
+  Z.sub(t => { if (['flow', 'select', 'meth', 'tier', 'range', 'status'].includes(t)) draw() })   // status: methods arrive with the first rates
   draw()
 }
 
@@ -552,7 +543,7 @@ Z.chart = (el, { height = 215, stats = null, label = true } = {}) => {
   new ResizeObserver(() => { if (started && box.clientWidth !== w0) { w0 = box.clientWidth; const keep = t0; build(false); t0 = keep } }).observe(box)
   Z.sub((t, d) => {
     if (!started) return
-    if (['flow', 'select', 'meth', 'asset', 'range'].includes(t)) { build(false); swap(box, true) }
+    if (['flow', 'select', 'meth', 'range'].includes(t)) { build(false); swap(box, true) }
     if (t === 'tier') build(false)   // a tier is a frequent, tiny change: redraw in place, no fade
     if (t === 'tick' && d.key === Z.view().key && performance.now() - t0 > INTRO) build(false)   // never cut an intro short
     if (t === 'theme') { readColors(); raf = 0; kick() }
@@ -580,24 +571,16 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
     $('.rc__pre').textContent = `${pay ? 'FX rate · ' : ''}1 ${from} =`
     $('.rc__chg').innerHTML = `${Z.delta(v.change)} <span class="muted">24h</span>`
     $('.rc__big').textContent = invert ? Z.sig(r) : Z.fmt(r, v.dp); $('.rc__cur').textContent = to
-    // No limit from the API (IDR and BDT are not on it yet): the limit is agreed at onboarding
+    // No limit from the API (payin, IDR and BDT): the limit is agreed at onboarding
     const limit = /^[-–]?$/.test(v.meth?.limit ?? '') ? '*Limit set at onboarding' : `Up to ${v.meth.limit} per transfer`
     $('.rc__meta').hidden = !v.model
     $('.rc__meta').innerHTML = `<span class="${v.modelClass}">${v.model}</span>`
     // Payout: the volume picker sets the transaction fee, then the transaction fee and the fixed payout fee; speed and limit close
-    $('.rc__foot').hidden = !pay
-    if (pay) $('.rc__foot').innerHTML = `<span class="speed${v.speed === 'Instant' ? '' : ' slow'}"><i></i>${v.speed}</span><span class="muted">${limit}</span>`
-    $('.rc__tiers').hidden = !pay
+    $('.rc__foot').innerHTML = `<span class="speed${v.speed === 'Instant' ? '' : ' slow'}"><i></i>${v.speed}</span><span class="muted">${limit}</span>`
     el.querySelectorAll('.rc__seg [data-t]').forEach(b => { const on = +b.dataset.t === Z.state.ptier; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1 })
-    const facts = $('.rc__facts')
-    if (pay) {
-      facts.className = 'rc__facts rc__calc'
-      facts.innerHTML = [['Transaction fee', `${v.txFee.toFixed(2)}%`],
-        ['Fixed payout fee', `${v.meth.fee} per transfer`]].map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join('')
-    } else {
-      facts.className = 'rc__facts'
-      facts.innerHTML = [['Monthly volume', v.name.replace(' a month', '')], ['Credited', 'Instant'], ['Asset', v.quote]].map(([k, x]) => `<div><dt>${k}</dt><dd>${x}</dd></div>`).join('')
-    }
+    $('.rc__facts').className = 'rc__facts rc__calc'
+    $('.rc__facts').innerHTML = [['Transaction fee', `${v.txFee.toFixed(2)}%`],
+      pay ? ['Fixed payout fee', `${v.meth.fee} per transfer`] : ['Deposit fee', `${v.fee} per deposit`]].map(([k, x]) => `<div><dt>${k}</dt><dd class="num">${x}</dd></div>`).join('')
     $('.rc__note').textContent = 'Indicative. Your rate locks at quotation.'
     if (list) $('.rc__list').innerHTML = v.flow === 'payin'
       ? `<div class="label">Deposit fee per transaction</div>${Z.DEPOSITS.map(([n, f]) => `<div class="rc__item"><span>${n}</span><b class="num">${f}</b></div>`).join('')}`
@@ -614,7 +597,7 @@ Z.rateCheck = (el, { controls = true, list = true } = {}) => {
   })
   const rate = $('.rc__rate')
   Z.sub((t, d) => {
-    if (['flow', 'select', 'meth', 'asset'].includes(t)) { draw(); rate.classList.remove('value-swap'); void rate.offsetWidth; rate.classList.add('value-swap') }
+    if (['flow', 'select', 'meth'].includes(t)) { draw(); rate.classList.remove('value-swap'); void rate.offsetWidth; rate.classList.add('value-swap') }
     if (t === 'tier') draw()   // instant: no fade on a tier change
     if (t === 'tick' && d.key === Z.view().key) draw()
   })
